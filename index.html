@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Опора">
+  <meta name="description" content="Опора — ежедневный помощник для планирования и фокуса">
+  <title>Опора</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Сегодня</h1>
+    <span id="date" class="muted"></span>
+  </header>
+
+  <main>
+    <!-- 1. Сегодня -->
+    <section id="view-today" class="view" data-title="Сегодня">
+      <button class="btn btn-primary btn-big" id="focus-open" data-action="focus-open">⏱ Фокус</button>
+
+      <h2>Чек-лист дня</h2>
+      <div id="checklist" class="checklist"></div>
+
+      <h2>План на сегодня</h2>
+      <div id="today-plan"></div>
+
+      <div id="week-priorities"></div>
+    </section>
+
+    <!-- 2. Входящее -->
+    <section id="view-inbox" class="view" data-title="Входящее" hidden>
+      <form id="inbox-form" class="row" autocomplete="off">
+        <input id="inbox-input" type="text" placeholder="Что пришло в голову?" enterkeyhint="done" aria-label="Новая запись">
+        <button type="submit" class="btn btn-primary" aria-label="Добавить">＋</button>
+      </form>
+      <p id="inbox-counter" class="counter"></p>
+      <ul id="inbox-list" class="list"></ul>
+      <details id="inbox-archive" class="archive"></details>
+    </section>
+
+    <!-- 3. План -->
+    <section id="view-plan" class="view" data-title="План" hidden>
+      <h2>План на завтра</h2>
+      <p id="plan-status" class="status"></p>
+      <form id="plan-form" autocomplete="off">
+        <label class="field"><span>1. Главная задача</span>
+          <input name="p0" type="text" placeholder="Самое важное на завтра"></label>
+        <label class="field"><span>2. Вторая</span>
+          <input name="p1" type="text" placeholder="Если останутся силы"></label>
+        <label class="field"><span>3. Третья</span>
+          <input name="p2" type="text" placeholder="Можно и без неё"></label>
+        <button type="submit" class="btn btn-primary btn-big">Сохранить план</button>
+      </form>
+      <div id="plan-inbox"></div>
+    </section>
+
+    <!-- 4. Обзор -->
+    <section id="view-review" class="view" data-title="Обзор" hidden>
+      <div id="review-hint"></div>
+      <button class="btn btn-primary btn-big" id="review-open" data-action="review-open">Пройти обзор</button>
+      <form id="review-form" class="card" hidden autocomplete="off">
+        <p class="muted" id="review-week"></p>
+        <label class="field"><span>Что сделал?</span><textarea name="what" rows="3"></textarea></label>
+        <label class="field"><span>Что сорвалось и почему?</span><textarea name="failed" rows="3"></textarea></label>
+        <label class="field"><span>Что изменю на следующей неделе?</span><textarea name="change" rows="3"></textarea></label>
+        <p class="label">Приоритеты на неделю</p>
+        <input name="pr0" type="text" placeholder="Приоритет 1">
+        <input name="pr1" type="text" placeholder="Приоритет 2">
+        <input name="pr2" type="text" placeholder="Приоритет 3">
+        <div class="row">
+          <button type="submit" class="btn btn-primary">Сохранить обзор</button>
+          <button type="button" class="btn" data-action="review-cancel">Отмена</button>
+        </div>
+      </form>
+      <h2>Прошлые недели</h2>
+      <div id="review-list"></div>
+    </section>
+
+    <!-- 5. Статистика -->
+    <section id="view-stats" class="view" data-title="Статистика" hidden>
+      <button class="btn btn-primary btn-big" id="install-btn" data-action="install" hidden>📲 Установить приложение</button>
+      <div id="stats"></div>
+      <div class="card">
+        <p class="label">Данные хранятся только на этом устройстве</p>
+        <div class="row">
+          <button class="btn" data-action="export">Экспорт</button>
+          <label class="btn file-btn">Импорт<input type="file" id="import-file" accept="application/json,.json" hidden></label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Разделы">
+    <button data-tab="today" class="active"><span>☀️</span>Сегодня</button>
+    <button data-tab="inbox"><span>📥</span>Входящее<i class="badge" id="badge-inbox" hidden></i></button>
+    <button data-tab="plan"><span>📝</span>План<i class="dot" id="dot-plan" hidden></i></button>
+    <button data-tab="review"><span>🔁</span>Обзор<i class="dot" id="dot-review" hidden></i></button>
+    <button data-tab="stats"><span>📊</span>Статистика</button>
+  </nav>
+
+  <!-- Полноэкранный таймер фокуса -->
+  <div id="focus-overlay" class="overlay" hidden role="dialog" aria-label="Таймер фокуса">
+    <button class="btn close" data-action="focus-close" aria-label="Свернуть">✕</button>
+    <p class="muted" id="focus-label">Блок фокуса</p>
+    <div id="focus-time" class="focus-time">90:00</div>
+    <div class="progress"><div id="focus-bar"></div></div>
+    <div id="focus-durations" class="row center">
+      <button class="btn chip" data-dur="60">60 мин</button>
+      <button class="btn chip" data-dur="75">75 мин</button>
+      <button class="btn chip" data-dur="90">90 мин</button>
+    </div>
+    <div class="row center">
+      <button class="btn btn-primary btn-wide" id="focus-toggle" data-action="focus-toggle">Старт</button>
+      <button class="btn" data-action="focus-reset">Сброс</button>
+    </div>
+    <button class="btn btn-wide" id="focus-finish" data-action="focus-finish" hidden>Завершить раньше</button>
+    <p class="muted small" id="focus-today"></p>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
