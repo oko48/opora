@@ -1,5 +1,5 @@
 /* Опора — service worker: cache-first, всё работает офлайн */
-const CACHE = 'opora-v2';
+const CACHE = 'opora-v3';
 const FILES = [
   './',
   'index.html',

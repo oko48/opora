@@ -1,7 +1,72 @@
 /* Опора — логика приложения. Без зависимостей, всё хранится в localStorage. */
 'use strict';
 
-(function () {
+/* ---------- Замок по коду (v3) ---------- */
+// В исходниках лежит только SHA-256 от `код + ':' + соль`, самого кода здесь нет.
+const LOCK_SALT = 'opora.salt.v1';
+const LOCK_DIGEST = 'e1fb39f20f3b262d082682741ca559df246b21517a96b4328f1655476d7c9d77';
+const UNLOCK_KEY = 'opora.unlocked';
+let appStarted = false;
+let unlockedMem = false; // запасной вариант, если sessionStorage недоступен
+let earlyInstallPrompt = null; // beforeinstallprompt может прийти, пока экран заблокирован
+window.addEventListener('beforeinstallprompt', (e) => {
+  if (appStarted) return;
+  e.preventDefault();
+  earlyInstallPrompt = e;
+});
+
+function isUnlocked() {
+  try { if (sessionStorage.getItem(UNLOCK_KEY) === '1') return true; } catch (e) { /* пусто */ }
+  return unlockedMem;
+}
+async function sha256hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+function lockScreen() {
+  document.body.classList.add('locked');
+  document.getElementById('lock').hidden = false;
+  const inp = document.getElementById('lock-pin');
+  inp.value = '';
+  document.getElementById('lock-msg').textContent = '';
+  setTimeout(() => inp.focus(), 50);
+}
+function unlockScreen() {
+  document.getElementById('lock').hidden = true;
+  document.body.classList.remove('locked');
+  if (!appStarted) { appStarted = true; startApp(); }
+}
+function lockFail(msg) {
+  const form = document.getElementById('lock-form');
+  document.getElementById('lock-pin').value = '';
+  document.getElementById('lock-msg').textContent = msg;
+  form.classList.remove('shake');
+  void form.offsetWidth; // перезапуск анимации
+  form.classList.add('shake');
+  if (navigator.vibrate) navigator.vibrate(120);
+  document.getElementById('lock-pin').focus();
+}
+let lockBusy = false;
+document.getElementById('lock-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (lockBusy) return;
+  const pin = document.getElementById('lock-pin').value.trim();
+  if (!pin) return;
+  if (!(window.crypto && crypto.subtle)) { lockFail('Нужно HTTPS-соединение'); return; }
+  lockBusy = true;
+  let ok = false;
+  try { ok = (await sha256hex(pin + ':' + LOCK_SALT)) === LOCK_DIGEST; } catch (err) { ok = false; }
+  lockBusy = false;
+  if (!ok) { lockFail('Неверный код'); return; }
+  unlockedMem = true;
+  try { sessionStorage.setItem(UNLOCK_KEY, '1'); } catch (err) { /* останется только в памяти */ }
+  unlockScreen();
+});
+document.getElementById('lock-form').addEventListener('animationend', (e) => e.currentTarget.classList.remove('shake'));
+// Возврат из фона: если сессия закрыта — снова замок
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !isUnlocked()) lockScreen(); });
+
+function startApp() {
   const KEY = 'opora.v1';
   const TIMER_KEY = 'opora.timer';
   // Чек-лист дня: каждый пункт привязан к части суток
@@ -515,6 +580,52 @@
     toast('Обзор недели сохранён');
   }
 
+  /* ---------- Правильный день (статичная карта) ---------- */
+  // check — пункт чек-листа (отметка + статус); act — действие: focus | review | tab:<имя>
+  const DAY_MAP = [
+    { phase: 'morning', title: '🌅 Утро', hours: '05–12', items: [
+      { t: 'Проснулся без телефона первые 15 минут' },
+      { t: 'Посмотрел план на сегодня (3 задачи)', check: 'planDay' },
+      { t: 'Первое действие — главная задача', check: 'eatFrog' },
+      { t: 'Уведомления на «Не беспокоить»', check: 'notifOff' }
+    ] },
+    { phase: 'day', title: '☀️ День', hours: '12–18', items: [
+      { t: 'Блок фокуса 60–90 минут', act: 'focus', status: 'focus60' },
+      { t: 'Обед + 10 минут прогулки/движения' },
+      { t: 'Входящее разобрано в 17:30' }
+    ] },
+    { phase: 'evening', title: '🌆 Вечер', hours: '18–23', items: [
+      { t: 'Анализ дня: 3 вопроса', act: 'review', status: 'dayReview' },
+      { t: 'План на завтра: 3 задачи', act: 'tab:plan', status: 'plan' },
+      { t: 'Закрыл день — в голове пусто', check: 'closeDay' }
+    ] },
+    { phase: 'night', title: '🌙 Ночь', hours: '23–05', items: [
+      { t: 'Отбой до 24:00' }
+    ] }
+  ];
+  function renderDayMap() {
+    const cur = phaseOf(new Date().getHours());
+    const d = peekDay(todayKey());
+    const isDone = (id) => (id === 'plan' ? planSaved() : !!(d && d.checklist && d.checklist[id]));
+    $('#daymap').innerHTML = DAY_MAP.map((ph) => `
+      <div class="card phase${ph.phase === cur ? ' current' : ''}">
+        <h3>${esc(ph.title)} <span class="muted small">${ph.hours}</span>${ph.phase === cur ? '<span class="tag">сейчас</span>' : ''}</h3>
+        <ul class="phase-list">${ph.items.map((it) => {
+          const key = it.check || it.status;
+          if (!key) return `<li class="pi">${esc(it.t)}</li>`;
+          const done = isDone(key);
+          const attrs = it.check ? `data-action="daymap-check" data-id="${it.check}"` : `data-action="daymap-act" data-act="${it.act}"`;
+          return `<li><button class="pi link${done ? ' done' : ''}" ${attrs}>
+            <span class="txt">${esc(it.t)}</span>${done ? '<span class="ok">✓ сегодня</span>' : '<span class="arrow">→</span>'}</button></li>`;
+        }).join('')}</ul>
+      </div>`).join('');
+  }
+  function dayMapAct(act) {
+    if (act === 'focus') openFocus();
+    else if (act === 'review') openDayReview();
+    else if (act.startsWith('tab:')) showTab(act.slice(4));
+  }
+
   /* ---------- Статистика ---------- */
   function streaks() {
     const good = (key) => checkCount(peekDay(key)) >= 3;
@@ -617,6 +728,7 @@
     else if (currentTab === 'plan') renderPlan();
     else if (currentTab === 'review') renderReview();
     else if (currentTab === 'stats') renderStats();
+    else if (currentTab === 'day') renderDayMap();
     // Индикаторы на вкладках
     const open = state.inbox.filter((x) => !x.doneAt).length;
     const b = $('#badge-inbox');
@@ -640,6 +752,14 @@
         else toggleCheck(el.dataset.id);
         break;
       case 'dayreview-cancel': closeDayReview(); break;
+      case 'daymap-check': {
+        const id = el.dataset.id;
+        toggleCheck(id);
+        const d = peekDay(todayKey());
+        toast(d && d.checklist[id] ? 'Отмечено в чек-листе' : 'Отметка снята');
+        break;
+      }
+      case 'daymap-act': dayMapAct(el.dataset.act); break;
       case 'task': toggleTask(Number(el.dataset.i)); break;
       case 'focus-open': openFocus(); break;
       case 'focus-close': $('#focus-overlay').hidden = true; render(); break;
@@ -708,13 +828,17 @@
     deferredPrompt = null;
     render();
   }
+  if (earlyInstallPrompt) { deferredPrompt = earlyInstallPrompt; earlyInstallPrompt = null; }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => { /* офлайн-режим недоступен */ });
-    });
+    // startApp вызывается после ввода кода — событие load к этому моменту уже прошло
+    const reg = () => navigator.serviceWorker.register('sw.js').catch(() => { /* офлайн-режим недоступен */ });
+    if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
   }
 
   /* ---------- Старт ---------- */
   tick();
   render();
-})();
+}
+
+/* ---------- Гейт: приложение стартует только после разблокировки ---------- */
+if (isUnlocked()) unlockScreen(); else lockScreen();

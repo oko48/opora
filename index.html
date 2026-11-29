@@ -15,7 +15,19 @@
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="locked">
+  <!-- Экран-замок: виден, пока не введён код (sessionStorage 'opora.unlocked') -->
+  <div id="lock" class="lock" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <form id="lock-form" class="lock-form" autocomplete="off">
+      <div class="lock-logo" aria-hidden="true">🧭</div>
+      <h1 id="lock-title">Опора</h1>
+      <input id="lock-pin" class="lock-pin" type="password" inputmode="numeric" pattern="[0-9]*"
+             maxlength="8" autocomplete="off" placeholder="••••••••" aria-label="Код из 8 цифр">
+      <p id="lock-msg" class="lock-msg" aria-live="polite"></p>
+      <button type="submit" class="btn btn-primary btn-big">Войти</button>
+    </form>
+  </div>
+
   <header class="topbar">
     <h1 id="title">Сегодня</h1>
     <span id="date" class="muted"></span>
@@ -98,6 +110,12 @@
       </div>
       <div id="day-reviews"></div>
     </section>
+
+    <!-- 6. Правильный день -->
+    <section id="view-day" class="view" data-title="Правильный день" hidden>
+      <div id="daymap"></div>
+      <p class="muted small daymap-note">Прогресс дня считается на вкладке «Сегодня». Это карта, не ещё один список.</p>
+    </section>
   </main>
 
   <nav class="tabbar" aria-label="Разделы">
@@ -106,6 +124,7 @@
     <button data-tab="plan"><span>📝</span>План<i class="dot" id="dot-plan" hidden></i></button>
     <button data-tab="review"><span>🔁</span>Обзор<i class="dot" id="dot-review" hidden></i></button>
     <button data-tab="stats"><span>📊</span>Статистика</button>
+    <button data-tab="day"><span>🧭</span>День</button>
   </nav>
 
   <!-- Полноэкранный таймер фокуса -->
