@@ -24,6 +24,7 @@
   <main>
     <!-- 1. Сегодня -->
     <section id="view-today" class="view" data-title="Сегодня">
+      <div id="greeting" class="greeting"></div>
       <button class="btn btn-primary btn-big" id="focus-open" data-action="focus-open">⏱ Фокус</button>
 
       <h2>Чек-лист дня</h2>
@@ -95,6 +96,7 @@
           <label class="btn file-btn">Импорт<input type="file" id="import-file" accept="application/json,.json" hidden></label>
         </div>
       </div>
+      <div id="day-reviews"></div>
     </section>
   </main>
 
@@ -123,6 +125,21 @@
     </div>
     <button class="btn btn-wide" id="focus-finish" data-action="focus-finish" hidden>Завершить раньше</button>
     <p class="muted small" id="focus-today"></p>
+  </div>
+
+  <!-- Модалка «Анализ дня» -->
+  <div id="dayreview-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dayreview-title">
+    <form id="dayreview-form" class="card modal-card" autocomplete="off">
+      <h3 id="dayreview-title">Анализ дня</h3>
+      <p class="muted small" id="dayreview-date"></p>
+      <textarea name="done" rows="3" placeholder="Главное, что сделано сегодня" aria-label="Главное, что сделано сегодня"></textarea>
+      <textarea name="failed" rows="3" placeholder="Что сорвалось и почему" aria-label="Что сорвалось и почему"></textarea>
+      <input name="tomorrow" type="text" placeholder="Первый шаг завтра" aria-label="Первый шаг завтра">
+      <div class="row">
+        <button type="submit" class="btn btn-primary">Сохранить анализ</button>
+        <button type="button" class="btn" data-action="dayreview-cancel">Отмена</button>
+      </div>
+    </form>
   </div>
 
   <div id="toast" class="toast" hidden></div>

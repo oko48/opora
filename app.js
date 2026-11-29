@@ -4,12 +4,22 @@
 (function () {
   const KEY = 'opora.v1';
   const TIMER_KEY = 'opora.timer';
+  // Чек-лист дня: каждый пункт привязан к части суток
   const CHECKS = [
-    { id: 'focus60', title: 'Блок фокуса 60+ мин' },
-    { id: 'notifOff', title: 'Работал без уведомлений' },
-    { id: 'eatFrog', title: 'Начал день с главной задачи' },
-    { id: 'closeDay', title: 'Закрыл день вечером' }
+    { id: 'planDay', title: 'Запланировал день: знаю свои 3 задачи', phase: 'morning' },
+    { id: 'eatFrog', title: 'Начал день с главной задачи', phase: 'morning' },
+    { id: 'focus60', title: 'Блок фокуса 60+ минут', phase: 'day' },
+    { id: 'notifOff', title: 'Работал без уведомлений', phase: 'day' },
+    { id: 'dayReview', title: 'Провёл анализ дня', phase: 'evening' },
+    { id: 'closeDay', title: 'Закрыл день — в голове пусто', phase: 'evening' }
   ];
+  const PHASE_ORDER = { morning: 0, day: 1, evening: 2 };
+  const GREETINGS = {
+    morning: { title: 'Доброе утро ☀', hint: 'Загляни в план на сегодня' },
+    day: { title: 'Добрый день', hint: 'Самое время для блока фокуса' },
+    evening: { title: 'Добрый вечер 🌆', hint: 'Удели 3 минуты анализу дня' },
+    night: { title: 'Ночь 🌙', hint: 'Пора отдыхать — завтра новый день' }
+  };
   const DURATIONS = [60, 75, 90];
   let deferredPrompt = null; // событие beforeinstallprompt
 
@@ -28,6 +38,21 @@
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
   const WDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
   const human = (d) => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+
+  /* ---------- Части суток (по локальному getHours) ---------- */
+  // morning 05–12, day 12–18, evening 18–23, night 23–05
+  function phaseOf(h) {
+    if (h >= 5 && h < 12) return 'morning';
+    if (h >= 12 && h < 18) return 'day';
+    if (h >= 18 && h < 23) return 'evening';
+    return 'night';
+  }
+  // Позиция текущего момента на шкале фаз дня: ночь до 5:00 — всё впереди, после 23:00 — всё позади
+  function phaseRank(d) {
+    const h = d.getHours(), p = phaseOf(h);
+    if (p === 'night') return h >= 23 ? 3 : -1;
+    return PHASE_ORDER[p];
+  }
 
   /* ---------- Утилиты ---------- */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
@@ -102,11 +127,31 @@
     const key = todayKey();
     const d = peekDay(key) || { checklist: {}, plan: [], planDone: [], focusSeconds: 0 };
     const fmin = Math.floor((d.focusSeconds || 0) / 60);
+    const now = new Date();
 
-    $('#checklist').innerHTML = CHECKS.map((c) => {
+    // Приветствие и подсказка по текущей части суток
+    const g = GREETINGS[phaseOf(now.getHours())];
+    $('#greeting').innerHTML = `<p class="greet">${esc(g.title)}</p><p class="muted">${esc(g.hint)}</p>`;
+
+    // Сортировка: сначала текущая фаза, затем будущие, затем прошедшие (порядок внутри группы — как в CHECKS)
+    const rank = phaseRank(now);
+    const group = (c) => {
+      const p = PHASE_ORDER[c.phase];
+      return p === rank ? 0 : p > rank ? 1 : 2;
+    };
+    const items = CHECKS.map((c, i) => ({ c, i, g: group(c) }))
+      .sort((a, b) => a.g - b.g || a.i - b.i);
+    const reviewSaved = !!d.review;
+
+    $('#checklist').innerHTML = items.map(({ c, g: grp }) => {
       const on = !!(d.checklist && d.checklist[c.id]);
-      const sub = c.id === 'focus60' ? `<span class="sub">Сегодня в фокусе: ${fmin} мин${fmin >= 60 ? '' : ' · отметится сам после 60'}</span>` : '';
-      return `<button class="check${on ? ' on' : ''}" data-action="check" data-id="${c.id}" aria-pressed="${on}">
+      let sub = '';
+      if (c.id === 'focus60') sub = `<span class="sub">Сегодня в фокусе: ${fmin} мин${fmin >= 60 ? '' : ' · отметится сам после 60'}</span>`;
+      if (c.id === 'dayReview') sub = `<span class="sub">${reviewSaved ? 'Сохранён · нажми, чтобы изменить' : 'Нажми, чтобы заполнить'}</span>`;
+      // Вечером (с 18:00) подсвечиваем анализ дня, пока он не сохранён
+      const attn = c.id === 'dayReview' && !reviewSaved && now.getHours() >= 18;
+      const cls = 'check' + (on ? ' on' : '') + (grp === 2 ? ' past' : '') + (attn ? ' attn' : '');
+      return `<button class="${cls}" data-action="check" data-id="${c.id}" aria-pressed="${on}">
         <span class="box"></span><span class="txt">${esc(c.title)}${sub}</span></button>`;
     }).join('');
 
@@ -139,6 +184,47 @@
     while (d.planDone.length < 3) d.planDone.push(null);
     d.planDone[i] = !d.planDone[i];
     save(); render();
+  }
+
+  /* ---------- Анализ дня ---------- */
+  // Дата фиксируется при открытии, чтобы сохранение после полуночи попало в нужный день
+  let dayReviewKey = null;
+  function openDayReview() {
+    dayReviewKey = todayKey();
+    const d = peekDay(dayReviewKey);
+    const r = (d && d.review) || {};
+    const f = $('#dayreview-form');
+    f.elements.done.value = r.done || '';
+    f.elements.failed.value = r.failed || '';
+    // Автоподстановка первого шага: первая задача из плана на завтра
+    let next = r.tomorrow || '';
+    if (!next) {
+      const t = peekDay(ymd(addDays(parseYmd(dayReviewKey), 1)));
+      next = (t && Array.isArray(t.plan) && t.plan.find((x) => x && x.trim())) || '';
+    }
+    f.elements.tomorrow.value = next;
+    const dt = parseYmd(dayReviewKey);
+    $('#dayreview-date').textContent = `${WDAYS[dt.getDay()]}, ${human(dt)}`;
+    $('#dayreview-modal').hidden = false;
+    f.elements.done.focus();
+  }
+  function closeDayReview() { $('#dayreview-modal').hidden = true; dayReviewKey = null; }
+  function saveDayReview() {
+    const f = $('#dayreview-form');
+    const rec = {
+      done: f.elements.done.value.trim(),
+      failed: f.elements.failed.value.trim(),
+      tomorrow: f.elements.tomorrow.value.trim(),
+      at: new Date().toISOString()
+    };
+    if (!rec.done && !rec.failed && !rec.tomorrow) { toast('Заполни хотя бы одно поле'); return; }
+    const d = day(dayReviewKey || todayKey());
+    d.review = rec;
+    d.checklist.dayReview = true;
+    save();
+    closeDayReview();
+    render();
+    toast('Анализ дня сохранён');
   }
 
   /* ---------- Таймер фокуса ---------- */
@@ -463,7 +549,7 @@
     for (let i = 27; i >= 0; i--) {
       const x = addDays(now, -i), k = ymd(x);
       const n = checkCount(peekDay(k));
-      cells.push(`<i class="l${n}${k === tk ? ' today' : ''}" title="${human(x)}: ${n} из 4"></i>`);
+      cells.push(`<i class="l${n}${k === tk ? ' today' : ''}" title="${human(x)}: ${n} из ${CHECKS.length}"></i>`);
     }
     $('#stats').innerHTML = `
       <div class="stats-grid">
@@ -474,8 +560,19 @@
       </div>
       <h2>Последние 28 дней</h2>
       <div class="card"><div class="heat">${cells.join('')}</div>
-        <div class="legend">меньше <i class="l0" style="background:#232835"></i><i style="background:#1d4a2c"></i><i style="background:#23733f"></i><i style="background:#2fa95a"></i><i style="background:#4ade80"></i> больше</div>
+        <div class="legend">меньше ${CHECKS.map((_, i) => `<i class="l${i}"></i>`).join('')}<i class="l${CHECKS.length}"></i> больше</div>
       </div>`;
+
+    // История анализов дня: последние 10
+    const hist = Object.keys(state.days)
+      .filter((k) => state.days[k] && state.days[k].review)
+      .sort().reverse().slice(0, 10);
+    $('#day-reviews').innerHTML = `<h2>Анализы дня</h2>` + (hist.length
+      ? `<ul class="list">${hist.map((k) => {
+          const r = state.days[k].review;
+          return `<li class="item"><span class="txt"><span class="meta">${human(parseYmd(k))}</span>${r.done ? esc(r.done) : '<span class="muted">—</span>'}</span></li>`;
+        }).join('')}</ul>`
+      : '<div class="empty">Анализов пока нет. Первый — сегодня вечером.</div>');
     $('#install-btn').hidden = !deferredPrompt;
   }
 
@@ -503,9 +600,14 @@
 
   /* ---------- Общий рендер ---------- */
   let lastDay = todayKey();
+  let lastPhase = phaseOf(new Date().getHours());
+  let lastEvening = new Date().getHours() >= 18;
   function checkDayChange() {
     const k = todayKey();
-    if (k !== lastDay) { lastDay = k; planFormDirty = false; render(); }
+    const now = new Date();
+    const p = phaseOf(now.getHours()), ev = now.getHours() >= 18;
+    if (k !== lastDay) { lastDay = k; lastPhase = p; lastEvening = ev; planFormDirty = false; render(); }
+    else if (p !== lastPhase || ev !== lastEvening) { lastPhase = p; lastEvening = ev; render(); } // смена части суток
   }
   function render() {
     const now = new Date();
@@ -533,7 +635,11 @@
     if (!el) return;
     const a = el.dataset.action;
     switch (a) {
-      case 'check': toggleCheck(el.dataset.id); break;
+      case 'check':
+        if (el.dataset.id === 'dayReview') openDayReview();
+        else toggleCheck(el.dataset.id);
+        break;
+      case 'dayreview-cancel': closeDayReview(); break;
       case 'task': toggleTask(Number(el.dataset.i)); break;
       case 'focus-open': openFocus(); break;
       case 'focus-close': $('#focus-overlay').hidden = true; render(); break;
@@ -566,13 +672,18 @@
   $('#plan-form').addEventListener('input', () => { planFormDirty = true; });
   $('#plan-form').addEventListener('submit', (e) => { e.preventDefault(); savePlan(); });
   $('#review-form').addEventListener('submit', (e) => { e.preventDefault(); saveReview(); });
+  $('#dayreview-form').addEventListener('submit', (e) => { e.preventDefault(); saveDayReview(); });
+  // Клик по затемнённому фону закрывает модалку анализа
+  $('#dayreview-modal').addEventListener('click', (e) => { if (e.target.id === 'dayreview-modal') closeDayReview(); });
   $('#import-file').addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
     if (f) importData(f);
     e.target.value = '';
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#focus-overlay').hidden) { $('#focus-overlay').hidden = true; render(); }
+    if (e.key !== 'Escape') return;
+    if (!$('#dayreview-modal').hidden) closeDayReview();
+    else if (!$('#focus-overlay').hidden) { $('#focus-overlay').hidden = true; render(); }
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   window.addEventListener('focus', tick);
