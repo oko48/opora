@@ -11,6 +11,7 @@
     { id: 'closeDay', title: 'Закрыл день вечером' }
   ];
   const DURATIONS = [60, 75, 90];
+  let deferredPrompt = null; // событие beforeinstallprompt
 
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -583,7 +584,6 @@
   setInterval(tick, 1000);
 
   /* ---------- PWA ---------- */
-  let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
